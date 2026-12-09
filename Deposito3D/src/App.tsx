@@ -11,9 +11,11 @@ import { WalkHud } from './ui/WalkHud';
 import { Minimap } from './ui/Minimap';
 import { SidePanel } from './ui/SidePanel';
 import { Toolbar } from './ui/Toolbar';
+import { useDeepLink } from './ui/useDeepLink';
 
 export default function App() {
   const [about, setAbout] = useState(false);
+  useDeepLink();
   return (
     <div className="app">
       <Toolbar onAbout={() => setAbout(true)} />
