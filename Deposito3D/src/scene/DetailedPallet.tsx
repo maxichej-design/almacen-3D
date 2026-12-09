@@ -147,20 +147,32 @@ const CARTON_SIZES: Array<[number, number, number]> = [
 const KLT_SIZE: [number, number, number] = [0.3, 0.215, 0.4];
 
 /** Arma la carga en cajas; devuelve la caja envolvente (para el film). */
-function boxesLoad(out: Parts, r: () => number, seed: number, targetH: number, tint: string | null, klt: boolean) {
-  const [cw, ch, cd] = klt ? KLT_SIZE : CARTON_SIZES[seed % CARTON_SIZES.length];
+function boxesLoad(
+  out: Parts,
+  r: () => number,
+  seed: number,
+  targetH: number,
+  tint: string | null,
+  klt: boolean,
+  real?: { box: [number, number, number]; boxes: number },
+) {
+  const [cw, ch, cd] = real ? real.box : klt ? KLT_SIZE : CARTON_SIZES[seed % CARTON_SIZES.length];
   const nx = Math.max(1, Math.floor(0.98 / cw));
   const nz = Math.max(1, Math.floor(1.18 / cd));
-  const layers = Math.max(1, Math.round(targetH / ch));
+  const layers = real ? Math.max(1, Math.ceil(real.boxes / (nx * nz))) : Math.max(1, Math.round(targetH / ch));
   const gap = klt ? 0.004 : 0.006;
   const w = nx * cw + (nx - 1) * gap;
   const d = nz * cd + (nz - 1) * gap;
-  // La última capa puede venir incompleta (pallet a medio consumir).
-  const lastFill = r() < 0.35 ? 0.4 + r() * 0.5 : 1;
+  // La última capa puede venir incompleta (pallet a medio consumir). Con medidas reales se dibujan
+  // exactamente las cajas que corresponden a la cantidad.
+  const lastFill = real ? 1 : r() < 0.35 ? 0.4 + r() * 0.5 : 1;
+  let drawn = 0;
   for (let l = 0; l < layers; l++) {
     for (let i = 0; i < nx; i++)
       for (let k = 0; k < nz; k++) {
+        if (real && drawn >= real.boxes) continue;
         if (l === layers - 1 && lastFill < 1 && r() > lastFill) continue;
+        drawn++;
         const jx = (r() - 0.5) * 0.008;
         const jz = (r() - 0.5) * 0.008;
         const inst: Inst = {
@@ -226,7 +238,7 @@ export function addPallet(
   } else {
     if (v.pallet === 'plastic') plasticPallet(local);
     else woodPallet(local, r);
-    const load = boxesLoad(local, r, seed, v.loadH, tint, v.kind === 'klt');
+    const load = boxesLoad(local, r, seed, v.loadH, tint, v.kind === 'klt', v.box && v.boxes ? { box: v.box, boxes: v.boxes } : undefined);
     film(local, r, load.w, load.d, load.h, filmStyle);
   }
   for (const k of Object.keys(local) as PartKey[]) {

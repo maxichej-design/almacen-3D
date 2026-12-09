@@ -3,11 +3,13 @@
  * importado y los conteos registrados no se pierdan al cerrar la página.
  * Cuando la app esté en línea, esto se reemplaza por el servidor.
  */
+import type { Packaging } from '../domain/packaging';
 import type { Inventory } from '../domain/types';
 
 const KEY_INV = 'deposito3d.inventory.v1';
 const KEY_COUNTS = 'deposito3d.counts.v1';
 const KEY_QUALITY = 'deposito3d.quality.v1';
+const KEY_PACK = 'deposito3d.packaging.v1';
 
 function read<T>(key: string): T | null {
   try {
@@ -34,4 +36,6 @@ export const storage = {
   saveCounts: (c: Record<string, string>) => write(KEY_COUNTS, c),
   loadQuality: () => read<string>(KEY_QUALITY),
   saveQuality: (q: string) => write(KEY_QUALITY, q),
+  loadPackaging: () => read<Packaging>(KEY_PACK),
+  savePackaging: (p: Packaging | null) => write(KEY_PACK, p),
 };

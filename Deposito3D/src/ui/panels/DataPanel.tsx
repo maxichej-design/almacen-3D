@@ -6,6 +6,7 @@ import { readXlsx, type CellValue, type Sheet } from '../../data/import/xlsx';
 import { formatDate, todayIso } from '../../domain/inventory';
 import { useStore } from '../../state/store';
 import { downloadFile, fmtNum } from '../format';
+import { PackagingSection } from './PackagingSection';
 
 interface Loaded {
   fileName: string;
@@ -236,6 +237,7 @@ export function DataPanel() {
           )}
         </div>
       )}
+      <PackagingSection />
     </div>
   );
 }

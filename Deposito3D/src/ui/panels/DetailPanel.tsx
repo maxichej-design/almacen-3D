@@ -4,6 +4,7 @@ import { daysSince, formatDate, qadLocationIndex, type LocationSummary } from '.
 import type { RackRow, Zone } from '../../domain/types';
 import { ABC_COLORS, ABC_LABEL, COUNT_COLORS, COUNT_ICON, COUNT_LABEL, OCCUPANCY, tintFor } from '../../scene/palette';
 import { ZONE_COLORS } from '../../scene/Zones';
+import { specFor } from '../../domain/packaging';
 import { useStore } from '../../state/store';
 import { fmtNum, fmtPct } from '../format';
 import { RecordList } from './RecordList';
@@ -300,7 +301,13 @@ function PartDetail({ pn }: { pn: string }) {
   const walkTo = useStore((s) => s.walkTo);
   const wh = useStore((s) => s.warehouse);
   const openQad = useStore((s) => s.openQad);
+  const pack = useStore((s) => s.packaging);
   if (!part) return <Empty />;
+  const spec = specFor(pack, pn);
+  const cm = (m: number) => fmtNum(Math.round(m * 1000) / 10);
+  const dimsTxt = (d: { l: number; w: number; h: number }, unit: 'cm' | 'm') =>
+    unit === 'cm' ? `${cm(d.l)} × ${cm(d.w)} × ${cm(d.h)} cm` : `${d.l} × ${d.w} × ${Math.round(d.h * 100) / 100} m`;
+  const pallets = spec?.perPallet ? Math.ceil(part.totalQty / spec.perPallet) : undefined;
   return (
     <div className="pad">
       <Head kicker="Número de parte" title={pn} onClose={() => select(null)} />
@@ -320,6 +327,20 @@ function PartDetail({ pn }: { pn: string }) {
         <dt>Ubicaciones</dt><dd>{part.fifo.length}</dd>
         {part.usedIn && (<><dt>Se usa en</dt><dd>{part.usedIn}</dd></>)}
       </dl>
+      <h3>Embalaje</h3>
+      {spec ? (
+        <dl className="grid">
+          {spec.stdPack && (<><dt>Std pack</dt><dd>{fmtNum(spec.stdPack)} piezas por caja</dd></>)}
+          {spec.box && (<><dt>Caja</dt><dd>{dimsTxt(spec.box, 'cm')}</dd></>)}
+          {spec.pallet && (<><dt>Pallet</dt><dd>{dimsTxt(spec.pallet, 'm')}</dd></>)}
+          {spec.perPallet && (<><dt>Por pallet</dt><dd>{fmtNum(spec.perPallet)} piezas{spec.boxesPerPallet ? ` (${fmtNum(spec.boxesPerPallet)} cajas)` : ''}</dd></>)}
+          {pallets != null && (<><dt>Stock en pallets</dt><dd>≈ {fmtNum(pallets)} pallet{pallets === 1 ? '' : 's'} completo{pallets === 1 ? '' : 's'}</dd></>)}
+          {spec.stackable != null && (<><dt>Apilable</dt><dd>{spec.stackable ? `Sí${spec.maxStack ? `, hasta ${spec.maxStack}` : ''}` : 'No'}</dd></>)}
+          {spec.container && (<><dt>Tipo</dt><dd>{spec.container}{spec.returnable ? ' · retornable' : ''}</dd></>)}
+        </dl>
+      ) : (
+        <p className="muted small">Sin medida en el maestro de embalajes (se dibuja con un pallet estándar). Cargalo en Datos → Maestro de embalajes.</p>
+      )}
       <h3>Orden FIFO (sale primero el de arriba)</h3>
       <ol className="fifo-list">
         {part.fifo.map((r, i) => (

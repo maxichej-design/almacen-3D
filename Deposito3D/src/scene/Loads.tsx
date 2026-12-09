@@ -9,6 +9,7 @@ import type { LocationSummary } from '../domain/inventory';
 import { useBoxInstances, type BoxInstance } from './instancing';
 import { SCENE, tintFor } from './palette';
 import { cartonTexture, crateTexture, kltTexture, palletTexture } from './textures';
+import { loadKindFor, specFor, type PackSpec } from '../domain/packaging';
 
 // Pallet IRAM 10016: 1,0 m de frente (sobre el larguero) × 1,2 m de fondo; carga hasta 1,1 m.
 const PALLET = { w: 1.0, d: 1.2, h: 0.14 };
@@ -40,6 +41,41 @@ export interface PalletVisual {
   loadH: number;
   pallet: 'wood' | 'plastic' | null;
   loadColor: string;
+  /** Medida real de la caja (frente × alto × fondo, m), si la pieza está en el maestro de embalajes. */
+  box?: [number, number, number];
+  /** Cantidad de cajas a dibujar (sale de la cantidad y el std pack). */
+  boxes?: number;
+}
+
+/** Área útil del pallet para apoyar cajas (frente × fondo). */
+const DECK = { w: 0.98, d: 1.18 };
+
+/**
+ * Carga con medidas reales: arma las cajas según la medida de la caja y el std pack del maestro de
+ * embalajes. Sin medida de caja, usa el alto del pallet de la planilla según lo lleno que esté.
+ */
+function measuredLoad(spec: PackSpec, qty: number, clear: number): Pick<PalletVisual, 'box' | 'boxes' | 'loadH'> | null {
+  if (spec.box) {
+    // La medida más larga va hacia el fondo (1,2 m); si no entra, se ajusta al pallet.
+    const [a, b] = [spec.box.l, spec.box.w].sort((x, y) => x - y);
+    let bw = a;
+    let bd = b;
+    if (bd > DECK.d) [bw, bd] = [b, a];
+    bw = Math.min(bw, DECK.w);
+    bd = Math.min(bd, DECK.d);
+    const bh = Math.min(spec.box.h, clear);
+    const perLayer = Math.max(1, Math.floor(DECK.w / bw)) * Math.max(1, Math.floor(DECK.d / bd));
+    const maxLayers = Math.max(1, Math.floor(clear / bh));
+    const full = Math.min(spec.boxesPerPallet ?? perLayer * maxLayers, perLayer * maxLayers);
+    const boxes = Math.max(1, Math.min(full, spec.stdPack ? Math.ceil(qty / spec.stdPack) : full));
+    return { box: [bw, bh, bd], boxes, loadH: Math.ceil(boxes / perLayer) * bh };
+  }
+  if (spec.pallet) {
+    const loadFull = Math.min(Math.max(spec.pallet.h - PALLET.h, 0.1), clear);
+    const fill = spec.perPallet ? Math.min(1, qty / spec.perPallet) : 1;
+    return { loadH: Math.max(0.12, loadFull * fill) };
+  }
+  return null;
 }
 
 export function palletVisuals(loc: RackLocation, sum: LocationSummary, mode: ColorMode): PalletVisual[] {
@@ -51,15 +87,22 @@ export function palletVisuals(loc: RackLocation, sum: LocationSummary, mode: Col
   // Un pallet por tarima (máximo 2 por nivel de módulo); sin número de tarima, se estima.
   const tarimas = [...new Set(sum.records.map((r) => r.ref).filter(Boolean))];
   const pallets = half ? 1 : tarimas.length ? Math.min(2, tarimas.length) : sum.records.length > 1 || hash(loc.code) > 0.4 ? 2 : 1;
+  const pack = useStore.getState().packaging;
   const out: PalletVisual[] = [];
   for (let i = 0; i < pallets; i++) {
     const rec = (tarimas.length ? sum.records.find((r) => r.ref === tarimas[i]) : undefined) ?? sum.records[i % sum.records.length];
-    const kind = loc.crate ? 'cajon' : kindFor(rec.partNumber, loc.level);
+    const spec = loc.crate ? undefined : specFor(pack, rec.partNumber);
+    const kind = loc.crate ? 'cajon' : spec ? loadKindFor(spec) : kindFor(rec.partNumber, loc.level);
     const px = pallets === 1 ? x : x + (i === 0 ? 0.57 : -0.57);
     if (kind === 'cajon') {
       out.push({ slot: i, x: px, kind, loadH: CRATE.h, pallet: null, loadColor: tint ?? SCENE.crate });
       continue;
     }
+    // Cantidad de este pallet: la de su tarima o, sin tarimas, el total repartido.
+    const qty = tarimas.length
+      ? sum.records.filter((r) => r.ref === tarimas[i] && r.partNumber === rec.partNumber).reduce((a, r) => a + r.qty, 0)
+      : sum.records.filter((r) => r.partNumber === rec.partNumber).reduce((a, r) => a + r.qty, 0) / pallets;
+    const measured = spec ? measuredLoad(spec, qty, clear) : null;
     const natural =
       kind === 'klt' ? SCENE.klt : kind === 'film' ? SCENE.film : hash(rec.partNumber) > 0.7 ? SCENE.cartonAlt : SCENE.carton;
     out.push({
@@ -69,6 +112,7 @@ export function palletVisuals(loc: RackLocation, sum: LocationSummary, mode: Col
       loadH: clear * (0.5 + 0.5 * hash(rec.partNumber + loc.code + i)),
       pallet: kind === 'plastico' || kind === 'klt' ? 'plastic' : 'wood',
       loadColor: tint ?? natural,
+      ...measured,
     });
   }
   return out;
@@ -87,6 +131,7 @@ export function Loads() {
   // Pallet que sacó la apiladora: no se dibuja en la estantería.
   const lifted = useStore((s) => s.forklift.lifted);
   const detailed = useStore((s) => QUALITY[s.quality].detailedLoads);
+  const pack = useStore((s) => s.packaging);
 
   const groups = useMemo(() => {
     if (detailed) return null;
@@ -123,7 +168,7 @@ export function Loads() {
       }
     }
     return g;
-  }, [wh, index, mode, lifted, detailed]);
+  }, [wh, index, mode, lifted, detailed, pack]);
 
   if (detailed || !groups) return <RealisticLoads />;
   return (
@@ -149,6 +194,7 @@ function RealisticLoads() {
   const index = useStore((s) => s.index);
   const mode = useStore((s) => s.colorMode);
   const lifted = useStore((s) => s.forklift.lifted);
+  const pack = useStore((s) => s.packaging);
   const parts = useMemo(() => {
     const out = emptyParts();
     for (const loc of wh.locations) {
@@ -162,7 +208,7 @@ function RealisticLoads() {
       }
     }
     return out;
-  }, [wh, index, mode, lifted]);
+  }, [wh, index, mode, lifted, pack]);
   return <PartsMeshes parts={parts} />;
 }
 

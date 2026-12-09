@@ -376,6 +376,7 @@ export function Forklift() {
   const wh = useStore((s) => s.warehouse);
   const request = useStore((s) => s.forklift.request);
   const lifted = useStore((s) => s.forklift.lifted);
+  const pack = useStore((s) => s.packaging);
   const onFloor = useStore((s) => s.forklift.onFloor);
   const busy = useStore((s) => s.forklift.status != null);
   const index = useStore((s) => s.index);
@@ -406,7 +407,7 @@ export function Forklift() {
     if (!loc || !sum) return null;
     const vs = palletVisuals(loc, sum, mode);
     return vs.find((v) => v.slot === lifted.slot) ?? vs[0];
-  }, [lifted, wh, index, mode]);
+  }, [lifted, wh, index, mode, pack]);
 
   useEffect(() => {
     if (!request) return;

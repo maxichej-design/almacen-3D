@@ -4,6 +4,7 @@ import { QUALITY, type Quality } from '../config/visual';
 import { buildDemoInventory } from '../data/demoInventory';
 import { storage } from '../data/storage';
 import { indexInventory, todayIso, type InventoryIndex } from '../domain/inventory';
+import type { Packaging } from '../domain/packaging';
 import type { ColorMode, Inventory, Selection, Warehouse } from '../domain/types';
 import { buildWarehouse, normalizeLocation } from '../domain/warehouse';
 import {
@@ -42,6 +43,10 @@ interface AppState {
   /** Conteos registrados en esta PC: código de ubicación → fecha ISO. */
   counts: Record<string, string>;
   index: InventoryIndex;
+  /** Maestro de embalajes (medidas reales por número de parte); null = sin cargar. */
+  packaging: Packaging | null;
+  /** Carga el maestro de embalajes. Devuelve false si no se pudo guardar en la PC. */
+  loadPackaging: (p: Packaging | null) => boolean;
 
   selection: Selection;
   hover: Hover;
@@ -111,6 +116,12 @@ export const useStore = create<AppState>((set, get) => ({
   inventory: initialInventory,
   counts: initialCounts,
   index: indexInventory(initialInventory, warehouse, initialCounts),
+  packaging: storage.loadPackaging(),
+  loadPackaging: (packaging) => {
+    const saved = storage.savePackaging(packaging);
+    set({ packaging });
+    return saved;
+  },
 
   selection: null,
   hover: null,
